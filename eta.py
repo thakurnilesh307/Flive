@@ -29,6 +29,7 @@ import traffic
 HERE = Path(__file__).resolve().parent
 TAXI_IN_S = 20 * 60          # a plane that landed this recently and is taxiing is taxiing IN
 KEEP_S = 40 * 60
+REPLAY_TAIL_BYTES = 32 * 1024 * 1024
 DETECT_EVERY_S = 30
 MAX_ETA_S = 35 * 60
 
@@ -177,7 +178,13 @@ class LivePredictor:
         self._detect(time.time(), force=True)
 
     def _replay(self, path, cutoff):
-        with open(path, encoding="utf-8") as f:
+        # Only the last 40 min matter: read the tail (a snapshot line is ~30 KB, so
+        # 40 min of 15 s snapshots is ~5 MB), not the whole file.
+        with open(path, "rb") as f:
+            size = f.seek(0, 2)
+            f.seek(max(0, size - REPLAY_TAIL_BYTES))
+            if f.tell():
+                f.readline()   # skip the partial first line
             for line in f:
                 try:
                     snap = json.loads(line)
@@ -194,6 +201,10 @@ class LivePredictor:
         if not force and now - self.last_detect < DETECT_EVERY_S:
             return
         self.last_detect = now
+        # Planes that left keep their last points until dropped here; without this the
+        # dict grows by every plane ever seen (weeks of uptime -> the VM runs out of RAM).
+        for k in [k for k, v in self.tracks.items() if not v or v[-1].t < now - KEEP_S]:
+            del self.tracks[k]
         tracks = {k: list(v) for k, v in self.tracks.items() if v}
         if not tracks:
             return

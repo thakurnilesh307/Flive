@@ -51,7 +51,10 @@ MAX_BACKOFF = 300
 
 DIST = HERE / "frontend" / "dist"
 
-LOG = HERE / f"logan_{time.strftime('%Y%m%d_%H%M')}.jsonl"
+def log_path(prefix):
+    """One log file per day (a restart appends to today's), so the 7-day cleanup can
+    delete old days instead of one file growing for as long as the server runs."""
+    return HERE / f"{prefix}_{time.strftime('%Y%m%d')}_0000.jsonl"
 
 latest = None                 # most recent snapshot, sent to new viewers
 WORLD_VIEW_LIMIT = 2000       # max world aircraft per message (thinned evenly beyond this)
@@ -185,7 +188,6 @@ async def airport_poller(icao, start_delay):
     predictions, a log (for training later), and sent only to pages looking at it."""
     ap = airport_geo.AIRPORTS[icao]
     pred = predictors[icao]
-    log = HERE / f"{ap.log_prefix}_{time.strftime('%Y%m%d_%H%M')}.jsonl"
     await asyncio.sleep(start_delay)   # stagger the feeds
     failures, last_logged = 0, 0.0
     while True:
@@ -201,7 +203,7 @@ async def airport_poller(icao, start_delay):
             failures = 0
             airport_latest[icao] = snap
             if snap["fetched_at"] - last_logged >= LOG_SECONDS - 0.5:
-                await asyncio.to_thread(write_log, log, snap)
+                await asyncio.to_thread(write_log, log_path(ap.log_prefix), snap)
                 last_logged = snap["fetched_at"]
             msg = None
             for c in list(clients):
@@ -287,7 +289,7 @@ async def poller():
             failures = 0
             latest = snap
             if snap["fetched_at"] - last_logged >= LOG_SECONDS - 0.5:
-                write_log(LOG, snap)
+                write_log(log_path("logan"), snap)
                 last_logged = snap["fetched_at"]
             await broadcast(snap)
             print(f"{len(snap['aircraft'])} aircraft -> {len(clients)} viewer(s)")

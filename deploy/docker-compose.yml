@@ -11,6 +11,10 @@ services:
       PORT: "7860"
     expose:
       - "7860"
+    # The VM has 1 GB. If the app ever grows past this it gets killed and restarted
+    # (a 3-minute blip) instead of swapping until nothing responds.
+    mem_limit: 650m
+    memswap_limit: 1g
 
   caddy:
     image: caddy:2.10
