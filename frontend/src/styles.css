@@ -265,7 +265,19 @@ tbody tr.airport-row td.strong { color: var(--accent); }
 .empty { padding: 14px 12px; margin: 0; }
 
 /* ---------- misc ---------- */
-.loading { position: absolute; z-index: 7; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 10px 16px; font-family: var(--mono); font-size: 13px; }
+.loading { position: absolute; z-index: 7; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(340px, calc(100% - 32px)); padding: 12px 16px 10px; font-size: 13px; }
+.loading .steps { margin: 0; padding: 0; list-style: none; }
+.loading .steps li { position: relative; padding: 3px 0 3px 22px; color: var(--muted); }
+.loading .steps li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 9px; height: 9px; border: 1px solid var(--muted); border-radius: 1px; }
+.loading .steps li.done { color: var(--text); }
+.loading .steps li.done::before { background: var(--accent); border-color: var(--accent); }
+.loading .steps li.now { color: var(--text); }
+.loading .steps li.now::before { border-color: var(--accent); animation: step-blink 1.2s steps(2, start) infinite; }
+@keyframes step-blink { to { background: var(--accent); } }
+@media (prefers-reduced-motion: reduce) { .loading .steps li.now::before { animation: none; background: var(--accent); opacity: .5; } }
+.loading .try { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+.loading .note { margin: 8px 0 0; color: var(--muted); line-height: 1.45; }
+.loading .elapsed { margin: 8px 0 0; color: var(--faint); font: 12px var(--mono); text-align: right; }
 .credit {
   position: absolute; z-index: 3; right: var(--gutter); bottom: 1px;
   font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 2 * var(--gutter));

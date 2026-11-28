@@ -69,11 +69,36 @@ export interface Feed {
   airportFeeds: AirportFeed[];
   /** the plane being followed (or null): the server sends it ~every 2 s instead of 5-10 s */
   followAircraft: (icao24: string | null) => void;
+  /** failed connection attempts since the last successful one */
+  attempts: number;
+  /** what an HTTP check says about the server while the socket can't connect */
+  server: ServerState;
+}
+
+/** "checking" until the first failed attempt has been looked into. */
+export type ServerState = "checking" | "up" | "starting" | "down";
+
+/** Why can't the socket connect? Ask the API: a 502/503/504 from the proxy means the
+ *  server is (re)starting, no answer at all means it's down or unreachable. */
+async function probeServer(): Promise<ServerState> {
+  const ctl = new AbortController();
+  const timer = window.setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch("/api/airports", { cache: "no-store", signal: ctl.signal });
+    if (r.ok) return "up";
+    return r.status >= 502 && r.status <= 504 ? "starting" : "down";
+  } catch {
+    return "down";
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export function useLiveFeed(): Feed {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [connected, setConnected] = useState(false);
+  const [attempts, setAttempts] = useState(0);
+  const [server, setServer] = useState<ServerState>("checking");
   const [clockSkew, setClockSkew] = useState(0);
   const trails = useRef(new Map<string, LatLon[]>());
   const lastSeen = useRef(new Map<string, number>());
@@ -156,6 +181,8 @@ export function useLiveFeed(): Feed {
       wsRef.current = ws;
       ws.onopen = () => {
         setConnected(true);
+        setAttempts(0);
+        setServer("up");
         if (viewRef.current) sendView(viewRef.current);
         if (followRef.current) sendFollow();
       };
@@ -232,7 +259,10 @@ export function useLiveFeed(): Feed {
       };
       ws.onclose = () => {
         setConnected(false);
-        if (!stopped) retry = window.setTimeout(connect, 3000);
+        if (stopped) return;
+        setAttempts((n) => n + 1);
+        probeServer().then((s) => { if (!stopped) setServer(s); });
+        retry = window.setTimeout(connect, 3000);
       };
     };
 
@@ -252,5 +282,5 @@ export function useLiveFeed(): Feed {
   }, [sendView, sendFollow]);
 
   const feeds = useMemo(() => Object.values(airportFeeds), [airportFeeds]);
-  return { snapshot, connected, clockSkew, trails, world, sendView, keepAircraft, airportFeeds: feeds, followAircraft };
+  return { snapshot, connected, clockSkew, trails, world, sendView, keepAircraft, airportFeeds: feeds, followAircraft, attempts, server };
 }

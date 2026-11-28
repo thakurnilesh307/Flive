@@ -16,6 +16,7 @@ import StatsCard from "./components/StatsCard";
 import DetailPanel from "./components/DetailPanel";
 import FlightTable, { type Tab } from "./components/FlightTable";
 import ChatPanel, { type ChatMessage } from "./components/ChatPanel";
+import ConnectingCard from "./components/ConnectingCard";
 import { flightLabel } from "./format";
 import { LocateIcon, MinusIcon, PlusIcon } from "./components/icons";
 
@@ -41,7 +42,7 @@ function matches(d: Derived, q: string): boolean {
 }
 
 export default function App() {
-  const { snapshot, connected, clockSkew, trails, world, sendView, keepAircraft, airportFeeds, followAircraft } = useLiveFeed();
+  const { snapshot, connected, clockSkew, trails, world, sendView, keepAircraft, airportFeeds, followAircraft, attempts, server } = useLiveFeed();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [follow, setFollow] = useState(true);
   const [theme, setTheme] = useState<Theme>(initialTheme);
@@ -264,7 +265,7 @@ export default function App() {
         serverNow={serverNow}
       />
 
-      {!snapshot && <div className="loading panel">{connected ? "Waiting for first update…" : "Connecting to live feed…"}</div>}
+      {!snapshot && <ConnectingCard connected={connected} attempts={attempts} server={server} />}
       <div className="credit">
         Aircraft <a href="https://adsb.fi" target="_blank" rel="noopener noreferrer">adsb.fi</a>
         {" · "}<a href="https://opensky-network.org" target="_blank" rel="noopener noreferrer">OpenSky Network</a>
