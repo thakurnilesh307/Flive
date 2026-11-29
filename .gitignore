@@ -46,3 +46,6 @@ data/*.log
 
 # SSH keys for the deploy VM
 *.key
+
+# notes for Claude Code, kept local
+CLAUDE.md
