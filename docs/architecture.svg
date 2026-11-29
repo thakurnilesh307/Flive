@@ -33,7 +33,7 @@
 <path d="M516,140 L541,140" fill="none" stroke="#1f5fae" stroke-width="1.6" marker-end="url(#ahb)"/>
 <rect x="306" y="186" width="210" height="64" rx="1" fill="#ffffff" stroke="#3d4650" stroke-width="1"/>
 <text x="316" y="205" font-size="12" fill="#17202a" font-weight="500" text-anchor="start" font-family="IBM Plex Mono, Consolas, Menlo, monospace">world_feed.py</text>
-<text x="316" y="222" font-size="11.5" fill="#4f5a66" font-weight="400" text-anchor="start">drops duplicates, 2-degree</text>
+<text x="316" y="222" font-size="11.5" fill="#4f5a66" font-weight="400" text-anchor="start">drops duplicates, 5-degree</text>
 <text x="316" y="237" font-size="11.5" fill="#4f5a66" font-weight="400" text-anchor="start">grid so views are quick</text>
 <path d="M254,218 L304,218" fill="none" stroke="#3d4650" stroke-width="1" marker-end="url(#ah)"/>
 <path d="M516,218 L541,218" fill="none" stroke="#3d4650" stroke-width="1" marker-end="url(#ah)"/>

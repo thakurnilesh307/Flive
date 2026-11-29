@@ -101,7 +101,7 @@ for (ti, ln), y in zip(A, AY):
 # ---------------------------------------------------------------- column B: server
 section(290, 72, 640, 618, "Server, Oracle VM in Docker", "129-80-140-192.sslip.io")
 P = [("adsb_feed.py", ["area pollers, at most one", "request a second"]),
-     ("world_feed.py", ["drops duplicates, 2-degree", "grid so views are quick"]),
+     ("world_feed.py", ["drops duplicates, 5-degree", "grid so views are quick"]),
      ("weather.py", ["pressure field, fixes low", "altitudes"]),
      ("photos.py", ["photo lookup, cached", "(links only, no images)"]),
      ("logos.py", ["logo cache on disk"]),
