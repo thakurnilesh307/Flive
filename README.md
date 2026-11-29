@@ -14,12 +14,12 @@ roadmap at the end).
 
 ## How it works
 
-```
-data provider --(poll)--> server.py (FastAPI) --(WebSocket /ws)--> browser map
-                             |
-                             +-- keeps the latest snapshot in memory
-                             +-- appends each snapshot to logan_*.jsonl
-```
+![Flive system architecture](docs/architecture.svg)
+
+Left to right: outside data comes into the server, the server sends it to the website.
+Underneath, the offline pipeline turns the logged traffic into the trained models the
+server loads and the `results.json` the Results page shows. The picture is drawn by
+`scripts/draw_architecture.py`.
 
 One server polls the data provider and broadcasts to every connected browser, so
 the number of viewers never affects API usage. Browsers never call the provider
