@@ -59,6 +59,8 @@ const PLANE_COLORS = {
   light: { sel: "#1f5fae", ground: "#8a929c", air: "#17202a", haloSel: "rgba(248,249,251,0.95)", halo: "rgba(248,249,251,0.9)", trail: "#1f5fae" },
 };
 type FC = FeatureCollection<Geometry>;
+// Everything you can click or hover: flat icons and the 3D shapes.
+const PLANE_LAYERS = ["world-planes", "local-planes", "world3d-planes", "local3d-planes"];
 
 function estimate(d: Derived, serverNow: number, cap: number): LatLon | null {
   const a = d.a;
@@ -85,6 +87,74 @@ function planeImage(size = 64): ImageData {
 }
 
 const empty = (): FC => ({ type: "FeatureCollection", features: [] });
+
+// ---- 3D planes (only while the map is tilted) ---------------------------------------
+// MapLibre symbols can't leave the ground, so in 3D each airborne plane is also drawn
+// as a flat plane-shaped polygon extruded at its altitude (fill-extrusion: native, GPU,
+// clickable, themeable), with a thin stem down to its flat icon, which stays on the
+// ground as a grey "shadow". No extra library.
+const TILT_3D_DEG = 3;       // pitch above this = 3D mode
+const PLANE_3D_PX = 28;      // drawn length on screen (at the centre of the view), like the icons
+// Plane outline, nose = +y, units of half the length; mirrored for the left side.
+const HALF: [number, number][] = [
+  [0, 1], [0.09, 0.82], [0.09, 0.3], [0.95, -0.12], [0.95, -0.28], [0.09, -0.08],
+  [0.09, -0.62], [0.36, -0.82], [0.36, -0.95], [0, -0.88],
+];
+const OUTLINE: [number, number][] = [...HALF, ...HALF.slice(1, -1).reverse().map(([x, y]) => [-x, y] as [number, number])];
+
+/** Altitude to draw at, metres: geometric if known, else pressure-corrected, else raw;
+ *  carried forward with the climb/descent rate like the position. */
+function altitude(d: Derived, serverNow: number, cap: number): number {
+  const a = d.a;
+  if (a.on_ground) return 0;
+  let alt = a.geo_alt_m ?? a.alt_qnh_m ?? a.baro_alt_m ?? 0;
+  if (a.vert_rate_ms != null && a.time_position != null) {
+    alt += a.vert_rate_ms * Math.min(cap, Math.max(0, serverNow - a.time_position));
+  }
+  return Math.max(0, alt);
+}
+
+/** Plane polygon around [lon, lat], `len` metres long, pointing along `track`. */
+function planeShape(lon: number, lat: number, track: number, len: number, scale = 1): number[][] {
+  const th = (track * Math.PI) / 180, c = Math.cos(th), s = Math.sin(th);
+  const mLat = 111320, mLon = 111320 * Math.max(0.05, Math.cos((lat * Math.PI) / 180));
+  const h = (len / 2) * scale;
+  const ring = OUTLINE.map(([x, y]) => {
+    const e = (x * c + y * s) * h, n = (-x * s + y * c) * h;   // rotate clockwise by track
+    return [lon + e / mLon, lat + n / mLat];
+  });
+  return [...ring, ring[0]];
+}
+
+/** Small square column from the ground up to the plane. */
+function stemShape(lon: number, lat: number, size: number): number[][] {
+  const mLat = 111320, mLon = 111320 * Math.max(0.05, Math.cos((lat * Math.PI) / 180));
+  const dx = size / 2 / mLon, dy = size / 2 / mLat;
+  return [[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy], [lon - dx, lat + dy], [lon - dx, lat - dy]];
+}
+
+/** Extruded shapes for the airborne planes among `points` (the same features the
+ *  flat layers draw, so positions match exactly). */
+function shapes3D(points: Feature<Point>[], zoom: number, centerLat: number): FC {
+  const mPerPx = (40075016 * Math.cos((centerLat * Math.PI) / 180)) / (512 * 2 ** zoom);
+  // Shrink when zoomed out, like the flat icons (icon-size 0.32 -> 0.72 from zoom 1 to 13).
+  const k = Math.min(1, Math.max(0.45, 0.45 + (0.55 * (zoom - 1)) / 12));
+  const len = Math.max(60, PLANE_3D_PX * k * mPerPx);
+  const out: Feature<Geometry>[] = [];
+  for (const f of points) {
+    const p = f.properties!;
+    if (p.ground) continue;
+    const [lon, lat] = f.geometry.coordinates;
+    const alt = p.alt as number;
+    const thick = len * 0.1;
+    const common = { id: p.id, label: p.label, sel: p.sel, dim: p.dim, stale: p.stale };
+    out.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [stemShape(lon, lat, len * 0.05)] },
+      properties: { ...common, kind: "stem", base: 0, top: Math.max(0, alt - thick / 2) } });
+    out.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [planeShape(lon, lat, p.rot as number, len, p.sel ? 1.3 : 1)] },
+      properties: { ...common, kind: "plane", base: alt, top: alt + thick } });
+  }
+  return { type: "FeatureCollection", features: out };
+}
 
 /**
  * Hides the snap when a fresh position arrives. Dead reckoning puts a plane slightly
@@ -198,6 +268,7 @@ export default function MapView(props: Props) {
       attributionControl: false, // credits are rendered by App, below the flight list
       // 3D: right-drag (or ctrl-drag, or two fingers) tilts and rotates.
       maxPitch: 70,
+      centerClampedToGround: false,   // following a plane in 3D centres on it in the air
     });
     mapRef.current = map;
 
@@ -220,7 +291,7 @@ export default function MapView(props: Props) {
       map.setProjection({ type: "globe" });   // globe when zoomed out, flat map when zoomed in
       if (!map.hasImage("plane")) map.addImage("plane", planeImage(), { sdf: true, pixelRatio: 2 });
 
-      for (const id of ["trail", "world", "local"]) {
+      for (const id of ["trail", "world", "local", "world3d", "local3d"]) {
         if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: empty() });
       }
 
@@ -244,14 +315,33 @@ export default function MapView(props: Props) {
         "symbol-sort-key": ["case", ["get", "sel"], 2, ["get", "ground"], 0, 1],
       };
       const planePaint: SymbolLayerSpecification["paint"] = {
-        "icon-color": ["case", ["get", "sel"], c.sel, ["get", "ground"], c.ground, c.air],
+        // "shadow": in 3D an airborne plane is drawn up at its altitude; its flat icon
+        // stays on the ground under it, grey and faint.
+        "icon-color": ["case", ["get", "shadow"], c.ground, ["get", "sel"], c.sel, ["get", "ground"], c.ground, c.air],
         "icon-halo-color": ["case", ["get", "sel"], c.haloSel, c.halo],
-        "icon-halo-width": ["case", ["get", "sel"], 3, ["get", "ground"], 0, 1.2],
+        "icon-halo-width": ["case", ["get", "shadow"], 0, ["get", "sel"], 3, ["get", "ground"], 0, 1.2],
         "icon-halo-blur": 0,
-        "icon-opacity": ["case", ["get", "dim"], 0.18, ["get", "stale"], 0.4, 1],
+        "icon-opacity": ["case", ["get", "dim"], 0.18, ["get", "stale"], 0.4, ["get", "shadow"], 0.35, 1],
       };
       map.addLayer({ id: "world-planes", type: "symbol", source: "world", layout: planeLayout, paint: planePaint });
       map.addLayer({ id: "local-planes", type: "symbol", source: "local", layout: planeLayout, paint: planePaint });
+      // 3D planes and stems (empty sources unless the map is tilted).
+      for (const src of ["world3d", "local3d"]) {
+        map.addLayer({
+          id: `${src}-planes`, type: "fill-extrusion", source: src,
+          paint: {
+            "fill-extrusion-color": ["case",
+              ["get", "sel"], c.sel,
+              ["any", ["get", "dim"], ["get", "stale"]], c.ground,
+              ["==", ["get", "kind"], "stem"], c.ground,
+              c.air],
+            "fill-extrusion-base": ["get", "base"],
+            "fill-extrusion-height": ["get", "top"],
+            "fill-extrusion-opacity": 0.95,
+            "fill-extrusion-vertical-gradient": false,
+          },
+        });
+      }
 
       ready.current = true;
       tickLocal();
@@ -259,7 +349,7 @@ export default function MapView(props: Props) {
       if (wired) return;   // theme switch: handlers are still attached
       wired = true;
 
-      for (const layer of ["world-planes", "local-planes"]) {
+      for (const layer of PLANE_LAYERS) {
         map.on("click", layer, (e: MapLayerMouseEvent) => {
           const id = e.features?.[0]?.properties?.id;
           if (typeof id === "string") live.current.onSelect(id);
@@ -267,14 +357,15 @@ export default function MapView(props: Props) {
         map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
         map.on("mousemove", layer, (e: MapLayerMouseEvent) => {
           const f = e.features?.[0];
-          if (!f || f.geometry.type !== "Point") return;
+          if (!f) return;
           // setText, never setHTML: callsigns are untrusted.
-          tip.setLngLat(f.geometry.coordinates as [number, number]).setText(String(f.properties?.label ?? "")).addTo(map);
+          tip.setLngLat(f.geometry.type === "Point" ? f.geometry.coordinates as [number, number] : e.lngLat)
+            .setText(String(f.properties?.label ?? "")).addTo(map);
         });
         map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; tip.remove(); });
       }
       map.on("click", (e: MapLayerMouseEvent) => {
-        const hit = map.queryRenderedFeatures(e.point, { layers: ["world-planes", "local-planes"] });
+        const hit = map.queryRenderedFeatures(e.point, { layers: PLANE_LAYERS });
         if (!hit.length) live.current.onSelect(null);
       });
 
@@ -288,6 +379,7 @@ export default function MapView(props: Props) {
     const features = (list: Derived[], serverNow: number, cap: number, sm: ReturnType<typeof makeSmoother>,
                       opts: { skip?: string | null; prune?: boolean } = {}) => {
       const { selectedId, dimmed } = live.current;
+      const tilted = map.getPitch() > TILT_3D_DEG;
       const out: Feature<Point>[] = [];
       let selectedPos: LatLon | null = null;
       const now = performance.now();
@@ -306,6 +398,7 @@ export default function MapView(props: Props) {
           geometry: { type: "Point", coordinates: [pos[1], pos[0]] },
           properties: {
             id: a.icao24, rot: a.track_deg ?? 0, ground: a.on_ground, sel,
+            alt: altitude(d, serverNow, cap), shadow: tilted && !a.on_ground,
             dim: !!dimmed?.has(a.icao24),
             stale: a.last_contact != null && serverNow - a.last_contact > STALE_S,
             label: flightLabel(d),
@@ -314,6 +407,16 @@ export default function MapView(props: Props) {
       }
       if (opts.prune !== false) sm.prune(alive);
       return { out, selectedPos };
+    };
+    // 3D shapes for one source (cleared once when the map goes flat).
+    const has3D: Record<string, boolean> = {};
+    const set3D = (src: string, points: Feature<Point>[]) => {
+      const s = map.getSource(src) as GeoJSONSource | undefined;
+      if (!s) return;
+      const on = map.getPitch() > TILT_3D_DEG;
+      if (on) s.setData(shapes3D(points, map.getZoom(), map.getCenter().lat));
+      else if (has3D[src]) s.setData(empty());
+      has3D[src] = on;
     };
 
     const setTrail = (head: LatLon | null) => {
@@ -327,6 +430,7 @@ export default function MapView(props: Props) {
 
     // Where the selected plane was drawn this frame (the camera follows this exact point).
     let selectedPos: LatLon | null = null;
+    let selectedAlt = 0;   // its drawn altitude: in 3D the camera centres on the plane in the air
     const selectedWorld = () => {
       const { aircraft, world, selectedId } = live.current;
       if (!selectedId || aircraft.some((d) => d.a.icao24 === selectedId)) return null;
@@ -344,8 +448,11 @@ export default function MapView(props: Props) {
       const w = selW ? features([selW], serverNow, WORLD_EXTRAPOLATE_S, worldSmooth, { prune: false }) : null;
       // A source can be briefly missing while MapLibre rebuilds the style (e.g. after
       // the GPU context is lost); skip the frame rather than crash the page.
-      (map.getSource("local") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: [...loc.out, ...(w?.out ?? [])] } as FC);
+      const pts = [...loc.out, ...(w?.out ?? [])];
+      (map.getSource("local") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: pts } as FC);
+      set3D("local3d", pts);
       selectedPos = loc.selectedPos ?? w?.selectedPos ?? null;
+      selectedAlt = (pts.find((f) => f.properties?.sel)?.properties?.alt as number | undefined) ?? 0;
       setTrail(loc.selectedPos);
     };
     const tickWorld = () => {
@@ -354,6 +461,7 @@ export default function MapView(props: Props) {
       const serverNow = Date.now() / 1000 + clockSkew;
       const res = features(world, serverNow, WORLD_EXTRAPOLATE_S, worldSmooth, { skip: selectedWorld()?.a.icao24 });
       (map.getSource("world") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: res.out } as FC);
+      set3D("world3d", res.out);
     };
 
     // Camera follow: fly in once, then re-centre on the plane every frame.
@@ -367,6 +475,7 @@ export default function MapView(props: Props) {
       if (!following() || !selectedPos) return;
       const [lat, lon] = selectedPos;
       const padding = freePadding(map);
+      const elevation = map.getPitch() > TILT_3D_DEG ? selectedAlt : 0;
       if (flyIn) {
         const k = easeInOut(Math.min(1, Math.max(0, (t - flyIn.t0) / FLY_IN_MS)));
         let dLon = lon - flyIn.from[0];
@@ -374,11 +483,11 @@ export default function MapView(props: Props) {
         map.jumpTo({
           center: [flyIn.from[0] + dLon * k, flyIn.from[1] + (lat - flyIn.from[1]) * k],
           zoom: flyIn.z0 + (flyIn.z1 - flyIn.z0) * k,
-          padding,
+          padding, elevation,
         });
         if (k >= 1) flyIn = null;
       } else {
-        map.jumpTo({ center: [lon, lat], padding });
+        map.jumpTo({ center: [lon, lat], padding, elevation });
       }
     };
     // Grabbing the map means you want to look around: stop following.

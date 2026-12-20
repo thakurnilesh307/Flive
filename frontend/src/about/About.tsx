@@ -115,9 +115,9 @@ export default function About() {
               free data has limits, so in between I move those planes forward myself.
             </p>
             <p>
-              The map also tilts: press 3D (or right-drag) and zoom in, and terminals and city buildings stand up in 3D. The
-              planes are still drawn flat on the map for now, so a plane at 10,000 ft sits on the ground below its real
-              position. Putting them at their real height is next.
+              The map also tilts: press 3D (or right-drag) and zoom in, and terminals and city buildings stand up in 3D. Tilted,
+              every plane flies at its real altitude, with a thin line down to its shadow on the ground, so you can watch
+              arrivals step down toward the runway and departures climb away.
             </p>
           </Section>
 
