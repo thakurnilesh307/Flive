@@ -12,6 +12,8 @@ import { KBOS, MS_TO_KT, project } from "../geo";
 import { flightLabel } from "../format";
 import { PLANE_PATH } from "./icons";
 import { add3D, restyleBasemap } from "../basemap";
+import { meshKind } from "../aircraft3d";
+import type { Colors3D, Plane3D, Planes3D } from "../planes3d";
 
 // After bundling, MapLibre can't find its worker next to our JS; tell it where Vite put it.
 setWorkerUrl(maplibreWorkerUrl);
@@ -135,22 +137,38 @@ function stemShape(lon: number, lat: number, size: number): number[][] {
 
 /** Extruded shapes for the airborne planes among `points` (the same features the
  *  flat layers draw, so positions match exactly). */
-function shapes3D(points: Feature<Point>[], zoom: number, centerLat: number): FC {
+/** Drawn length of a jet in metres: ~28 px at the centre of the view, shrinking when
+ *  zoomed out like the flat icons (icon-size 0.32 -> 0.72 from zoom 1 to 13). */
+function drawLength(zoom: number, centerLat: number, floorM = 60) {
   const mPerPx = (40075016 * Math.cos((centerLat * Math.PI) / 180)) / (512 * 2 ** zoom);
-  // Shrink when zoomed out, like the flat icons (icon-size 0.32 -> 0.72 from zoom 1 to 13).
   const k = Math.min(1, Math.max(0.45, 0.45 + (0.55 * (zoom - 1)) / 12));
-  const len = Math.max(60, PLANE_3D_PX * k * mPerPx);
+  return Math.max(floorM, PLANE_3D_PX * k * mPerPx);
+}
+
+/** Highest zoom at which a tilted camera still looks DOWN on a plane at `altM`:
+ *  MapLibre's camera sits ~1.5 viewport heights (in pixels) from the centre, so its
+ *  height above ground is that distance x cos(pitch). Keep it 30% above the plane. */
+function maxFollowZoom(altM: number, pitchDeg: number, viewH: number, centerLat: number) {
+  const camPx = 1.5 * viewH * Math.cos((pitchDeg * Math.PI) / 180);
+  const mPerPxNeeded = (1.3 * altM) / Math.max(camPx, 1);
+  return Math.log2((40075016 * Math.cos((centerLat * Math.PI) / 180)) / (512 * mPerPxNeeded));
+}
+
+/** Stems (always) and flat extruded plane shapes (only until the deck.gl models have
+ *  loaded, or if they can't) for the airborne planes among `points`. */
+function shapes3D(points: Feature<Point>[], zoom: number, centerLat: number, withPlanes: boolean): FC {
+  const len = drawLength(zoom, centerLat);
   const out: Feature<Geometry>[] = [];
   for (const f of points) {
     const p = f.properties!;
     if (p.ground) continue;
     const [lon, lat] = f.geometry.coordinates;
     const alt = p.alt as number;
-    const thick = len * 0.1;
+    const thick = withPlanes ? len * 0.1 : 0;
     const common = { id: p.id, label: p.label, sel: p.sel, dim: p.dim, stale: p.stale };
-    out.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [stemShape(lon, lat, len * 0.05)] },
+    out.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [stemShape(lon, lat, len * 0.025)] },
       properties: { ...common, kind: "stem", base: 0, top: Math.max(0, alt - thick / 2) } });
-    out.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [planeShape(lon, lat, p.rot as number, len, p.sel ? 1.3 : 1)] },
+    if (withPlanes) out.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [planeShape(lon, lat, p.rot as number, len, p.sel ? 1.3 : 1)] },
       properties: { ...common, kind: "plane", base: alt, top: alt + thick } });
   }
   return { type: "FeatureCollection", features: out };
@@ -268,7 +286,6 @@ export default function MapView(props: Props) {
       attributionControl: false, // credits are rendered by App, below the flight list
       // 3D: right-drag (or ctrl-drag, or two fingers) tilts and rotates.
       maxPitch: 70,
-      centerClampedToGround: false,   // following a plane in 3D centres on it in the air
     });
     mapRef.current = map;
 
@@ -366,7 +383,7 @@ export default function MapView(props: Props) {
       }
       map.on("click", (e: MapLayerMouseEvent) => {
         const hit = map.queryRenderedFeatures(e.point, { layers: PLANE_LAYERS });
-        if (!hit.length) live.current.onSelect(null);
+        if (!hit.length && !models3D?.hit(e.point.x, e.point.y)) live.current.onSelect(null);
       });
 
       live.current.onMapReady(map);
@@ -398,7 +415,11 @@ export default function MapView(props: Props) {
           geometry: { type: "Point", coordinates: [pos[1], pos[0]] },
           properties: {
             id: a.icao24, rot: a.track_deg ?? 0, ground: a.on_ground, sel,
-            alt: altitude(d, serverNow, cap), shadow: tilted && !a.on_ground,
+            alt: altitude(d, serverNow, cap),
+            // In 3D the plane is drawn as a model (or, until that loads, an extruded shape
+            // in the air); its flat icon stays on the ground as a faint grey shadow.
+            shadow: tilted && (!a.on_ground || models3D != null),
+            kind: meshKind(a.aircraft_type, a.category), gs: a.velocity_ms, vs: a.vert_rate_ms, tp: a.time_position,
             dim: !!dimmed?.has(a.icao24),
             stale: a.last_contact != null && serverNow - a.last_contact > STALE_S,
             label: flightLabel(d),
@@ -408,14 +429,21 @@ export default function MapView(props: Props) {
       if (opts.prune !== false) sm.prune(alive);
       return { out, selectedPos };
     };
-    // 3D shapes for one source (cleared once when the map goes flat).
+    // 3D for one source: deck.gl models (loaded the first time the map tilts) plus
+    // stems; cleared once when the map goes flat.
     const has3D: Record<string, boolean> = {};
-    const set3D = (src: string, points: Feature<Point>[]) => {
+    const set3D = (src: "local3d" | "world3d", points: Feature<Point>[]) => {
       const s = map.getSource(src) as GeoJSONSource | undefined;
       if (!s) return;
       const on = map.getPitch() > TILT_3D_DEG;
-      if (on) s.setData(shapes3D(points, map.getZoom(), map.getCenter().lat));
+      if (on && !models3D && !modelsLoading) loadModels();
+      const zoom = map.getZoom(), lat = map.getCenter().lat;
+      if (on) s.setData(shapes3D(points, zoom, lat, !models3D));
       else if (has3D[src]) s.setData(empty());
+      if (models3D) {
+        if (on) models3D.set(src === "local3d" ? "local" : "world", points.map(toPlane3D), drawLength(zoom, lat, 0), colors3D());
+        else if (has3D[src]) models3D.clear();
+      }
       has3D[src] = on;
     };
 
@@ -426,6 +454,37 @@ export default function MapView(props: Props) {
       src.setData(pts.length >= 2
         ? { type: "Feature", geometry: { type: "LineString", coordinates: pts.map(([la, lo]) => [lo, la]) }, properties: {} }
         : empty());
+    };
+
+    // deck.gl aircraft models, loaded on first tilt (keeps deck.gl out of the flat map).
+    let models3D: Planes3D | null = null;
+    let modelsLoading = false;
+    const loadModels = () => {
+      modelsLoading = true;
+      import("../planes3d").then((m) => {
+        models3D = m.createPlanes3D(map, {
+          onClick: (id) => live.current.onSelect(id),
+          onHover: (p, lngLat) => {
+            map.getCanvas().style.cursor = p ? "pointer" : "";
+            // setText, never setHTML: callsigns are untrusted.
+            if (p && lngLat) tip.setLngLat(lngLat).setText(p.label).addTo(map);
+            else tip.remove();
+          },
+        });
+      }).catch(() => { /* stay on the extruded shapes */ });
+    };
+    const rgb = (hex: string): [number, number, number] =>
+      [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+    const colors3D = (): Colors3D => {
+      const c = PLANE_COLORS[live.current.theme];
+      return { air: rgb(c.air), sel: rgb(c.sel), dim: rgb(c.ground) };
+    };
+    const toPlane3D = (f: Feature<Point>): Plane3D => {
+      const p = f.properties!;
+      return {
+        id: p.id, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], alt: p.alt, track: p.rot,
+        gs: p.gs ?? null, vs: p.vs ?? null, tp: p.tp ?? null, kind: p.kind, sel: p.sel, dim: p.dim || p.stale, label: p.label,
+      };
     };
 
     // Where the selected plane was drawn this frame (the camera follows this exact point).
@@ -473,21 +532,31 @@ export default function MapView(props: Props) {
     const following = () => live.current.follow && live.current.selectedId != null;
     const moveCamera = (t: number) => {
       if (!following() || !selectedPos) return;
-      const [lat, lon] = selectedPos;
+      const [lat0, lon0] = selectedPos;
+      let lat = lat0, lon = lon0;
       const padding = freePadding(map);
-      const elevation = map.getPitch() > TILT_3D_DEG ? selectedAlt : 0;
+      // Tilted, a plane at height h appears over the ground point h x tan(pitch) further
+      // along the view direction; centre on that point so the plane itself is mid-screen.
+      let zoomCap = Infinity;
+      if (map.getPitch() > TILT_3D_DEG && selectedAlt > 0) {
+        const nm = (selectedAlt * Math.tan((map.getPitch() * Math.PI) / 180)) / 1852;
+        const [la, lo] = project([lat0, lon0], map.getBearing(), nm * 3600, 1);
+        lat = la; lon = lo;
+        // ...and keep the camera above it (a plane at 20,000 ft is above a zoom-15 camera).
+        zoomCap = maxFollowZoom(selectedAlt, map.getPitch(), map.getCanvas().clientHeight, lat0);
+      }
       if (flyIn) {
         const k = easeInOut(Math.min(1, Math.max(0, (t - flyIn.t0) / FLY_IN_MS)));
         let dLon = lon - flyIn.from[0];
         if (dLon > 180) dLon -= 360; else if (dLon < -180) dLon += 360;
         map.jumpTo({
           center: [flyIn.from[0] + dLon * k, flyIn.from[1] + (lat - flyIn.from[1]) * k],
-          zoom: flyIn.z0 + (flyIn.z1 - flyIn.z0) * k,
-          padding, elevation,
+          zoom: Math.min(zoomCap, flyIn.z0 + (flyIn.z1 - flyIn.z0) * k),
+          padding,
         });
         if (k >= 1) flyIn = null;
       } else {
-        map.jumpTo({ center: [lon, lat], padding, elevation });
+        map.jumpTo({ center: [lon, lat], padding, ...(map.getZoom() > zoomCap ? { zoom: zoomCap } : {}) });
       }
     };
     // Grabbing the map means you want to look around: stop following.

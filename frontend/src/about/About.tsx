@@ -116,8 +116,10 @@ export default function About() {
             </p>
             <p>
               The map also tilts: press 3D (or right-drag) and zoom in, and terminals and city buildings stand up in 3D. Tilted,
-              every plane flies at its real altitude, with a thin line down to its shadow on the ground, so you can watch
-              arrivals step down toward the runway and departures climb away.
+              every plane becomes a small 3D model (airliner, widebody, four-engine jet, business jet, light plane or
+              helicopter) flying at its real altitude, with a thin line down to its shadow on the ground. The models point
+              where the plane is heading, tip their nose up or down with the climb or descent, and bank into turns, so you
+              can watch arrivals step down toward the runway and departures climb away.
             </p>
           </Section>
 
@@ -239,6 +241,7 @@ export default function About() {
                 <li>The world index is a 5° grid, built in ~16 ms for ~5,000 aircraft. A viewport query takes well under 1 ms and handles the antimeridian.</li>
                 <li>The page sends <code>{"{"}"type":"view","bbox":[w,s,e,n],"keep":[icao24]{"}"}</code>. The server answers right away and after every world refresh with rows from a box padded by 25%, as arrays plus a field list (about 70 bytes per aircraft, 4.6× smaller than objects). Over 2,000 it thins round-robin across grid cells, airborne first.</li>
                 <li>Planes are MapLibre symbol layers using one SDF plane image, recoloured per feature. The airports and the world are separate GeoJSON sources so they can tick at different rates.</li>
+                <li>Tilted, the 3D models are deck.gl <code>SimpleMeshLayer</code>s drawn inside MapLibre (interleaved, so buildings hide planes behind them). The meshes are built in code, no model files. ADS-B has no attitude, so it's estimated: pitch from climb rate over ground speed, bank from how fast the track turns (a coordinated turn: tan(bank) = speed × turn rate / g), both eased so they don't twitch. deck.gl loads only the first time you tilt.</li>
                 <li>Everything world-related is in <code>world_feed.py</code>, so another data source could replace OpenSky without touching the map.</li>
               </ul>
             </Dev>
@@ -375,7 +378,7 @@ export default function About() {
                 <tr><td>Data</td><td>adsb.fi open data (the three airports) and the OpenSky Network (the world, and arrival records for checking)</td></tr>
                 <tr><td>Aircraft details</td><td>tar1090-db / Mictronics (types and registrations), OpenFlights (airline names, ODbL), Planespotters.net (photos), Jxck-S/airline-logos (logos; trademarks belong to the airlines)</td></tr>
                 <tr><td>Server</td><td>Python 3.11, FastAPI, WebSockets, scikit-learn</td></tr>
-                <tr><td>Frontend</td><td>React, TypeScript, Vite, MapLibre GL, IBM Plex</td></tr>
+                <tr><td>Frontend</td><td>React, TypeScript, Vite, MapLibre GL, deck.gl (3D planes), IBM Plex</td></tr>
                 <tr><td>Map</td><td>OpenFreeMap vector tiles, © OpenMapTiles, © OpenStreetMap contributors</td></tr>
                 <tr><td>Hosting</td><td>Vercel (pages), Oracle Cloud free tier (server), Docker, Caddy</td></tr>
                 <tr><td>Code</td><td><a href={REPO} {...ext}>github.com/thakurnilesh307/Flive</a></td></tr>

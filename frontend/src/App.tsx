@@ -246,7 +246,7 @@ export default function App() {
         </button>
         <button
           className="icon-btn solo view-3d"
-          onClick={() => mapRef.current?.easeTo(tilted ? { pitch: 0, bearing: 0, elevation: 0, duration: 800 } : { pitch: 60, duration: 1000 })}
+          onClick={() => mapRef.current?.easeTo(tilted ? { pitch: 0, bearing: 0, duration: 800 } : { pitch: 60, duration: 1000 })}
           aria-label={tilted ? "Flat map" : "Tilt map (3D)"}
           title={tilted ? "Back to the flat map" : "Tilt the map. Right-drag also tilts and rotates."}
         >

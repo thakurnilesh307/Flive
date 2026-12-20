@@ -118,12 +118,19 @@ vector tiles from [OpenFreeMap](https://openfreemap.org) (free, no API key),
 recolored to slate greys in `frontend/src/basemap.ts`, and it turns into a globe
 when you zoom out. The map tilts and rotates (3D button or right-drag), with
 buildings extruded from the tiles' `render_height` from zoom 13 and a flat sky with
-fog toward the horizon (`add3D` in `basemap.ts`). Tilted, each airborne plane is
-also drawn at its real altitude: MapLibre symbols can't leave the ground, so it's a
-plane-shaped polygon extruded at that height (`fill-extrusion`, the same layer type as
-the buildings), with a thin stem down to its flat icon, which stays as a grey shadow.
-No 3D library needed, and clicking, colours and themes work as before. A followed
-plane is centred in the air (camera `elevation`). The UI uses IBM Plex fonts, a slate/blue palette and flat panels.
+fog toward the horizon (`add3D` in `basemap.ts`). Tilted, each airborne plane becomes
+a low-poly 3D model at its real altitude, with a thin stem down to its flat icon, which
+stays as a grey shadow. The models are [deck.gl](https://deck.gl) `SimpleMeshLayer`s in
+interleaved mode (drawn inside MapLibre's pass, so buildings hide them), loaded only on
+the first tilt. The meshes (airliner, widebody, four-engine, bizjet, light plane,
+helicopter, picked from the ICAO type code and ADS-B category) are built procedurally
+in `aircraft3d.ts`, so there are no model files. ADS-B carries no attitude, so
+`planes3d.ts` estimates it: yaw = track, pitch = flight-path angle atan(vertical rate /
+ground speed) + 2°, and roll = coordinated-turn bank atan(V·ω/g) from the change in
+track between reports, all eased over ~1 s. deck.gl 9.4 still reads MapLibre's
+removed private `map.transform`, so a tiny getter shim supplies its height. A followed
+plane stays in view by aiming the camera at the ground point beneath it along the view
+direction, with zoom capped so the camera never drops below the plane. The UI uses IBM Plex fonts, a slate/blue palette and flat panels.
 Aircraft are GPU symbol layers (one recolorable plane icon rotated by track), so
 thousands of planes worldwide stay smooth.
 
