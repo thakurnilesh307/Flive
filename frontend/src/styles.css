@@ -310,3 +310,5 @@ tbody tr.airport-row td.strong { color: var(--accent); }
   .map-controls { display: none; }
   .credit { font-size: 9px; bottom: 0; }
 }
+.icon-btn.view-3d { font: 600 11px var(--mono); letter-spacing: .04em; color: var(--muted); }
+.icon-btn.view-3d:hover { color: var(--text); }

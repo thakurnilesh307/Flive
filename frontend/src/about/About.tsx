@@ -114,6 +114,11 @@ export default function About() {
               seconds and JFK and Heathrow every 10. The rest of the world only updates about every 90 seconds, because
               free data has limits, so in between I move those planes forward myself.
             </p>
+            <p>
+              The map also tilts: press 3D (or right-drag) and zoom in, and terminals and city buildings stand up in 3D. The
+              planes are still drawn flat on the map for now, so a plane at 10,000 ft sits on the ground below its real
+              position. Putting them at their real height is next.
+            </p>
           </Section>
 
           <Section id="data" title="Where the data comes from">

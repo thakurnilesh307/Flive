@@ -116,7 +116,10 @@ cd frontend; npm run build
 React + TypeScript (Vite) with [MapLibre GL](https://maplibre.org). The basemap is
 vector tiles from [OpenFreeMap](https://openfreemap.org) (free, no API key),
 recolored to slate greys in `frontend/src/basemap.ts`, and it turns into a globe
-when you zoom out. The UI uses IBM Plex fonts, a slate/blue palette and flat panels.
+when you zoom out. The map tilts and rotates (3D button or right-drag), with
+buildings extruded from the tiles' `render_height` from zoom 13 and a flat sky with
+fog toward the horizon (`add3D` in `basemap.ts`); aircraft are still flat icons on
+the ground plane. The UI uses IBM Plex fonts, a slate/blue palette and flat panels.
 Aircraft are GPU symbol layers (one recolorable plane icon rotated by track), so
 thousands of planes worldwide stay smooth.
 

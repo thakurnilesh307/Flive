@@ -11,7 +11,7 @@ import type { BBox, LatLon } from "../types";
 import { KBOS, MS_TO_KT, project } from "../geo";
 import { flightLabel } from "../format";
 import { PLANE_PATH } from "./icons";
-import { restyleBasemap } from "../basemap";
+import { add3D, restyleBasemap } from "../basemap";
 
 // After bundling, MapLibre can't find its worker next to our JS; tell it where Vite put it.
 setWorkerUrl(maplibreWorkerUrl);
@@ -196,10 +196,9 @@ export default function MapView(props: Props) {
       minZoom: 1.2,
       maxZoom: 15,
       attributionControl: false, // credits are rendered by App, below the flight list
-      dragRotate: false,
-      pitchWithRotate: false,
+      // 3D: right-drag (or ctrl-drag, or two fingers) tilts and rotates.
+      maxPitch: 70,
     });
-    map.touchZoomRotate.disableRotation();
     mapRef.current = map;
 
     // KBOS marker: static markup only (no provider data in HTML strings).
@@ -217,6 +216,7 @@ export default function MapView(props: Props) {
       const theme = live.current.theme;
       const c = PLANE_COLORS[theme];
       restyleBasemap(map, theme);
+      add3D(map, theme);
       map.setProjection({ type: "globe" });   // globe when zoomed out, flat map when zoomed in
       if (!map.hasImage("plane")) map.addImage("plane", planeImage(), { sdf: true, pixelRatio: 2 });
 

@@ -45,6 +45,7 @@ export default function App() {
   const { snapshot, connected, clockSkew, trails, world, sendView, keepAircraft, airportFeeds, followAircraft, attempts, server } = useLiveFeed();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [follow, setFollow] = useState(true);
+  const [tilted, setTilted] = useState(false);   // map tilted or rotated: the 3D button flattens it
   const [theme, setTheme] = useState<Theme>(initialTheme);
   useEffect(() => { applyTheme(theme); }, [theme]);
   const toggleTheme = () => setTheme((t) => {
@@ -197,7 +198,10 @@ export default function App() {
         trail={trail}
         clockSkew={clockSkew}
         onSelect={(id) => select(id)}
-        onMapReady={(m) => { mapRef.current = m; }}
+        onMapReady={(m) => {
+          mapRef.current = m;
+          m.on("moveend", () => setTilted(m.getPitch() > 1 || Math.abs(m.getBearing()) > 1));
+        }}
         onViewChange={(bbox, center, zoom) => { sendView(bbox); setView({ bbox, center, zoom }); }}
         follow={follow}
         onFollowChange={setFollow}
@@ -239,6 +243,14 @@ export default function App() {
         </div>
         <button className="icon-btn solo" onClick={() => mapRef.current?.flyTo({ center: [KBOS[1], KBOS[0]], zoom: 10 })} aria-label="Center on Logan">
           <LocateIcon />
+        </button>
+        <button
+          className="icon-btn solo view-3d"
+          onClick={() => mapRef.current?.easeTo(tilted ? { pitch: 0, bearing: 0, duration: 800 } : { pitch: 60, duration: 1000 })}
+          aria-label={tilted ? "Flat map" : "Tilt map (3D)"}
+          title={tilted ? "Back to the flat map" : "Tilt the map. Right-drag also tilts and rotates."}
+        >
+          {tilted ? "2D" : "3D"}
         </button>
       </div>
 
